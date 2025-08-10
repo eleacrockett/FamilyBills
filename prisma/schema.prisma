@@ -1,0 +1,493 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                String   @id // Clerk user ID
+  email             String   @unique
+  firstName         String?
+  lastName          String?
+  imageUrl          String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  // User preferences
+  timezone          String   @default("America/New_York")
+  notificationsEnabled Boolean  @default(true)
+  
+  // Relations
+  seniors           Senior[]
+  activities        Activity[]
+  paymentMethods    PaymentMethod[]
+  familyMemberships FamilyMembership[]
+  sentMessages      Message[] @relation("SentMessages")
+  receivedMessages  Message[] @relation("ReceivedMessages")
+  emailInvitations  EmailInvitation[]
+  notifications     Notification[]
+  notificationPreferences NotificationPreference?
+
+  @@map("users")
+}
+
+model Senior {
+  id               String   @id @default(cuid())
+  name             String
+  relationship     String
+  dateOfBirth      String?
+  address          String?
+  phone            String?
+  email            String?
+  medicareNumber   String?
+  insuranceInfo    String?
+  notes            String?
+  userId           String   // Clerk user ID
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bills            Bill[]
+  medications      Medication[]
+  emergencyContacts EmergencyContact[]
+  documents        Document[]
+  familyMemberships FamilyMembership[]
+  emailInvitations EmailInvitation[]
+  notifications    Notification[]
+
+  @@map("seniors")
+}
+
+model Medication {
+  id           String  @id @default(cuid())
+  name         String
+  dosage       String
+  frequency    String
+  prescribedBy String
+  startDate    String
+  endDate      String?
+  notes        String?
+  seniorId     String
+  
+  // Relations
+  senior       Senior  @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+
+  @@map("medications")
+}
+
+model EmergencyContact {
+  id           String  @id @default(cuid())
+  name         String
+  relationship String
+  phone        String
+  email        String?
+  isPrimary    Boolean @default(false)
+  seniorId     String
+  
+  // Relations
+  senior       Senior  @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+
+  @@map("emergency_contacts")
+}
+
+model Document {
+  id         String      @id @default(cuid())
+  name       String
+  type       DocumentType
+  fileData   String      // Base64 encoded file data
+  uploadedAt DateTime    @default(now())
+  seniorId   String
+  
+  // Relations
+  senior     Senior      @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+
+  @@map("documents")
+}
+
+model Bill {
+  id             String        @id @default(cuid())
+  name           String
+  category       BillCategory
+  provider       String?
+  accountNumber  String?
+  amount         Float
+  dueDate        String
+  frequency      BillFrequency
+  status         BillStatus    @default(PENDING)
+  autopay        Boolean       @default(false)
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  seniorId       String
+  
+  // Relations
+  senior         Senior        @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  payments       Payment[]
+  attachments    BillAttachment[]
+  notifications  Notification[]
+
+  @@map("bills")
+}
+
+model BillAttachment {
+  id         String   @id @default(cuid())
+  name       String
+  fileType   String
+  fileData   String   // Base64 encoded file data
+  uploadedAt DateTime @default(now())
+  billId     String
+  
+  // Relations
+  bill       Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@map("bill_attachments")
+}
+
+model Payment {
+  id                 String        @id @default(cuid())
+  amount             Float
+  paymentDate        String
+  paymentMethodType  PaymentMethodType
+  paymentMethodLast4 String
+  paymentMethodNickname String
+  confirmationNumber String?
+  paidBy             String
+  notes              String?
+  status             PaymentStatus @default(PENDING)
+  createdAt          DateTime      @default(now())
+  billId             String
+  
+  // Relations
+  bill               Bill          @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+model PaymentMethod {
+  id         String            @id @default(cuid())
+  type       PaymentMethodType
+  last4      String
+  nickname   String
+  isDefault  Boolean           @default(false)
+  createdAt  DateTime          @default(now())
+  userId     String            // Clerk user ID
+
+  // Relations
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("payment_methods")
+}
+
+model Activity {
+  id          String       @id @default(cuid())
+  type        ActivityType
+  title       String
+  description String
+  seniorId    String?
+  billId      String?
+  userId      String       // Clerk user ID
+  timestamp   DateTime     @default(now())
+
+  // Relations
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("activities")
+}
+
+model FamilyMembership {
+  id        String      @id @default(cuid())
+  userId    String      // Family member's user ID
+  seniorId  String      // Which senior they have access to
+  role      FamilyRole  @default(VIEWER)
+  invitedBy String      // User ID who invited them
+  invitedAt DateTime    @default(now())
+  acceptedAt DateTime?
+  status    InviteStatus @default(PENDING)
+
+  // Relations
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  senior    Senior      @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, seniorId])
+  @@map("family_memberships")
+}
+
+model Message {
+  id          String      @id @default(cuid())
+  content     String
+  seniorId    String?     // Context: which senior this message is about
+  billId      String?     // Context: which bill this message is about
+  senderId    String      // Who sent the message
+  receiverId  String?     // Direct message recipient (null for group messages)
+  messageType MessageType @default(GENERAL)
+  priority    Priority    @default(NORMAL)
+  mentionedUserIds String[] @default([]) // Array of user IDs mentioned in this message
+  createdAt   DateTime    @default(now())
+  readAt      DateTime?
+
+  // Relations
+  sender        User        @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver      User?       @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@map("messages")
+}
+
+model EmailInvitation {
+  id        String      @id @default(cuid())
+  email     String
+  role      FamilyRole
+  seniorId  String
+  invitedBy String
+  token     String      @unique // Secure token for the invitation link
+  status    InviteStatus @default(PENDING)
+  expiresAt DateTime    // When the invitation expires
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  // Relations
+  senior    Senior      @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  inviter   User        @relation(fields: [invitedBy], references: [id])
+
+  @@unique([email, seniorId]) // Prevent duplicate invitations for same email + senior
+  @@map("email_invitations")
+}
+
+model Notification {
+  id          String             @id @default(cuid())
+  type        NotificationType
+  category    NotificationCategory
+  priority    NotificationPriority @default(MEDIUM)
+  title       String
+  message     String
+  actionUrl   String?           // URL to navigate to when clicked
+  actionText  String?           // Text for action button
+  metadata    Json?             // Additional data (bill amount, due date, etc.)
+  
+  // Recipients and status
+  userId      String
+  seniorId    String?           // Context - which senior this relates to
+  billId      String?           // Context - which bill this relates to
+  messageId   String?           // Context - which message this relates to
+  
+  // Status tracking
+  isRead      Boolean           @default(false)
+  readAt      DateTime?
+  isArchived  Boolean           @default(false)
+  archivedAt  DateTime?
+  emailSent   Boolean           @default(false)
+  emailSentAt DateTime?
+  
+  // Timestamps
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  scheduledFor DateTime?        // For scheduled notifications
+  expiresAt   DateTime?         // When notification becomes irrelevant
+
+  // Relations
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  senior      Senior?           @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  bill        Bill?             @relation(fields: [billId], references: [id], onDelete: Cascade)
+  relatedMessage Message?       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([userId, category])
+  @@index([userId, priority])
+  @@index([scheduledFor])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id                    String                @id @default(cuid())
+  userId                String
+  
+  // Email notification settings
+  emailEnabled          Boolean               @default(true)
+  emailDigestEnabled    Boolean               @default(true)
+  emailDigestFrequency  DigestFrequency       @default(DAILY)
+  quietHoursEnabled     Boolean               @default(true)
+  quietHoursStart       String                @default("22:00") // 10 PM
+  quietHoursEnd         String                @default("08:00") // 8 AM
+  timezone              String                @default("America/New_York")
+  
+  // Per-category settings
+  billNotifications     Boolean               @default(true)
+  messageNotifications  Boolean               @default(true)
+  systemNotifications   Boolean               @default(true)
+  familyNotifications   Boolean               @default(true)
+  
+  // Per-priority settings  
+  criticalNotifications Boolean               @default(true)
+  highNotifications     Boolean               @default(true)
+  mediumNotifications   Boolean               @default(true)
+  lowNotifications      Boolean               @default(false)
+  
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  // Relations
+  user                  User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId])
+  @@map("notification_preferences")
+}
+
+enum NotificationType {
+  BILL_DUE
+  BILL_OVERDUE
+  PAYMENT_RECEIVED
+  PAYMENT_FAILED
+  MESSAGE_RECEIVED
+  MESSAGE_MENTION
+  FAMILY_INVITATION
+  SYSTEM_UPDATE
+  REMINDER
+
+  @@map("notification_type")
+}
+
+enum NotificationCategory {
+  BILLS
+  PAYMENTS
+  MESSAGES
+  FAMILY
+  SYSTEM
+
+  @@map("notification_category")
+}
+
+enum NotificationPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+
+  @@map("notification_priority")
+}
+
+enum DigestFrequency {
+  IMMEDIATE
+  HOURLY
+  DAILY
+  WEEKLY
+  NEVER
+
+  @@map("digest_frequency")
+}
+
+// Enums
+enum DocumentType {
+  INSURANCE
+  MEDICAL
+  LEGAL
+  OTHER
+
+  @@map("document_type")
+}
+
+enum BillCategory {
+  UTILITIES
+  HEALTHCARE
+  INSURANCE
+  HOUSING
+  COMMUNICATIONS
+  TRANSPORTATION
+  FOOD
+  OTHER
+
+  @@map("bill_category")
+}
+
+enum BillFrequency {
+  ONE_TIME
+  WEEKLY
+  BI_WEEKLY
+  MONTHLY
+  QUARTERLY
+  SEMI_ANNUAL
+  ANNUAL
+
+  @@map("bill_frequency")
+}
+
+enum BillStatus {
+  PAID
+  PENDING
+  OVERDUE
+  SCHEDULED
+
+  @@map("bill_status")
+}
+
+enum PaymentMethodType {
+  CREDIT
+  DEBIT
+  BANK
+  CHECK
+
+  @@map("payment_method_type")
+}
+
+enum PaymentStatus {
+  COMPLETED
+  PENDING
+  FAILED
+
+  @@map("payment_status")
+}
+
+enum ActivityType {
+  PAYMENT
+  BILL_ADDED
+  REMINDER
+  SENIOR_ADDED
+  OVERDUE
+  DOCUMENT_UPLOADED
+
+  @@map("activity_type")
+}
+
+enum FamilyRole {
+  OWNER       // Can manage everything including inviting others
+  ADMIN       // Can manage bills and payments, invite viewers
+  CONTRIBUTOR // Can add/edit bills and make payments
+  VIEWER      // Read-only access
+
+  @@map("family_role")
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+
+  @@map("invite_status")
+}
+
+enum MessageType {
+  GENERAL     // General discussion
+  BILL_UPDATE // About a specific bill
+  PAYMENT     // Payment-related message
+  REMINDER    // Reminder or alert
+  URGENT      // Urgent family matter
+
+  @@map("message_type")
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+
+  @@map("priority")
+}
